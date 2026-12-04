@@ -8,7 +8,10 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { DatasetManifest } from "@/src/dataset/schema.ts";
+import {
+  type DatasetManifest,
+  DatasetManifestSchema,
+} from "@/src/dataset/schema.ts";
 import { selectProvider } from "@/src/providers/select.ts";
 import { getFlag } from "@/src/utils/args.ts";
 import { runEval, saveEvalRun } from "./harness.ts";
@@ -36,9 +39,9 @@ async function main() {
     console.error(`Dataset not found: ${datasetPath}`);
     process.exit(1);
   }
-  const manifest = JSON.parse(
-    fs.readFileSync(datasetPath, "utf8"),
-  ) as DatasetManifest;
+  const manifest: DatasetManifest = DatasetManifestSchema.parse(
+    JSON.parse(fs.readFileSync(datasetPath, "utf8")),
+  );
   let cases = manifest.cases;
   const only = args.only;
   if (only) cases = cases.filter((c) => only.includes(c.id));

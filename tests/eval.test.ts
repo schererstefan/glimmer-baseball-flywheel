@@ -1,4 +1,9 @@
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { ZodError } from "zod";
+import { loadDataset } from "@/src/eval/harness.ts";
 import { computeMetrics } from "@/src/eval/metrics.ts";
 import type { JudgeVerdict } from "@/src/judge/types.ts";
 import { buildDPO } from "@/src/training/dpo.ts";
@@ -126,5 +131,84 @@ describe("DPO", () => {
     expect(pairs.length).toBe(1);
     expect(pairs[0]!.chosen).toContain("Dodgers");
     expect(pairs[0]!.rejected).toContain("Yankees");
+  });
+});
+
+describe("loadDataset validation", () => {
+  const tmpDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+    tmpDirs.length = 0;
+  });
+
+  function writeManifest(value: unknown): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bb-eval-"));
+    tmpDirs.push(dir);
+    const filePath = path.join(dir, "dataset.json");
+    fs.writeFileSync(filePath, JSON.stringify(value), "utf8");
+    return filePath;
+  }
+
+  const validCase = {
+    id: "bb_test_001",
+    question: "Who won the 2024 World Series?",
+    answer: "Dodgers",
+    category: "stats",
+    team: null,
+    difficulty: "easy",
+    freshness: "static",
+    gold_sources: ["https://example.com"],
+    verified_at: "2026-12-04",
+  };
+
+  function manifestFor(cases: unknown[]) {
+    return {
+      version: "v1",
+      created_at: "2026-12-04T00:00:00.000Z",
+      total: cases.length,
+      by_category: {},
+      by_team: {},
+      by_difficulty: {},
+      by_freshness: {},
+      source: "test",
+      cases,
+    };
+  }
+
+  it("throws when the manifest is missing cases", () => {
+    const filePath = writeManifest({
+      version: "v1",
+      created_at: "2026-12-04T00:00:00.000Z",
+      total: 0,
+      by_category: {},
+      by_team: {},
+      by_difficulty: {},
+      by_freshness: {},
+      source: "test",
+    });
+    expect(() => loadDataset(filePath)).toThrow(ZodError);
+  });
+
+  it("throws when a case is missing answer", () => {
+    const caseWithoutAnswer = {
+      id: "bb_test_001",
+      question: "Who won the 2024 World Series?",
+      category: "stats",
+      team: null,
+      difficulty: "easy",
+      freshness: "static",
+      gold_sources: ["https://example.com"],
+      verified_at: "2026-12-04",
+    };
+    const filePath = writeManifest(manifestFor([caseWithoutAnswer]));
+    expect(() => loadDataset(filePath)).toThrow(ZodError);
+  });
+
+  it("returns a valid manifest", () => {
+    const filePath = writeManifest(manifestFor([validCase]));
+    const loaded = loadDataset(filePath);
+    expect(loaded.cases).toHaveLength(1);
+    expect(loaded.cases.map((c) => c.answer)).toEqual(["Dodgers"]);
   });
 });
