@@ -103,7 +103,13 @@ async function oneIteration(
   args: ReturnType<typeof parseArgs>,
   manifest: DatasetManifest,
   state: ReturnType<typeof loadState>,
-): Promise<{ acc: number; runId: string; model: string; promoted: boolean }> {
+): Promise<{
+  acc: number;
+  weightedAccuracy: number;
+  runId: string;
+  model: string;
+  promoted: boolean;
+}> {
   const provider = selectProvider(
     args.provider,
     args.provider === "mock"
@@ -214,6 +220,7 @@ async function oneIteration(
 
   return {
     acc: run.metrics.accuracy,
+    weightedAccuracy: run.metrics.weightedAccuracy,
     runId: run.runId,
     model: provider.model,
     promoted,
@@ -246,7 +253,7 @@ async function main() {
       iteration: state.iteration + 1,
       runId: res.runId,
       accuracy: res.acc,
-      weightedAccuracy: res.acc,
+      weightedAccuracy: res.weightedAccuracy,
       model: res.model,
       promoted: res.promoted,
       at: new Date().toISOString(),
