@@ -87,7 +87,7 @@ export function bumpIteration(
   s.iteration += 1;
   s.totalIters += 1;
   s.history.push(entry);
-  if (entry.accuracy > s.bestAccuracy) {
+  if (entry.promoted && entry.accuracy > s.bestAccuracy) {
     s.bestAccuracy = entry.accuracy;
     s.bestRunId = entry.runId;
     s.bestModel = entry.model;
