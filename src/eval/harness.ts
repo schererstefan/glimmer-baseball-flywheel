@@ -14,7 +14,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { runLoop } from "@/src/agent/loop.ts";
-import type { BaseballCase } from "@/src/dataset/schema.ts";
+import {
+  type BaseballCase,
+  DatasetManifestSchema,
+  validateCases,
+} from "@/src/dataset/schema.ts";
 import type { JudgeVerdict } from "@/src/judge/types.ts";
 import { batchJudge } from "@/src/judge/verifier.ts";
 import type { ModelProvider } from "@/src/providers/types.ts";
@@ -254,10 +258,11 @@ export function loadDataset(filePath: string): {
 } {
   const raw = JSON.parse(fs.readFileSync(filePath, "utf-8"));
   // Accept both manifest {cases:[]} and plain array []
-  if (Array.isArray(raw))
-    return { cases: raw as BaseballCase[], version: "seed" };
-  if (raw.cases && Array.isArray(raw.cases))
-    return { cases: raw.cases as BaseballCase[], version: raw.version ?? "v1" };
+  if (Array.isArray(raw)) return { cases: validateCases(raw), version: "seed" };
+  if (raw !== null && typeof raw === "object") {
+    const manifest = DatasetManifestSchema.parse(raw);
+    return { cases: manifest.cases, version: manifest.version };
+  }
   throw new Error(
     `Unrecognized dataset shape at ${filePath}: expected array or {cases:[]}`,
   );
