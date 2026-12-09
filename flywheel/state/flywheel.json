@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-08T03:01:16.300Z",
-  "iteration": 42,
+  "updatedAt": "2026-12-09T03:01:47.206Z",
+  "iteration": 43,
   "bestRunId": "2026-10-28T03-01-31-229Z",
   "bestAccuracy": 0.45,
   "bestModel": "mock-glimmer-iter1",
@@ -383,6 +383,15 @@
       "model": "mock-glimmer-iter42",
       "promoted": false,
       "at": "2026-12-08T03:01:16.300Z"
+    },
+    {
+      "iteration": 43,
+      "runId": "2026-12-09T03-01-47-193Z",
+      "accuracy": 0.45,
+      "weightedAccuracy": 0.5830238726790452,
+      "model": "mock-glimmer-iter43",
+      "promoted": false,
+      "at": "2026-12-09T03:01:47.206Z"
     }
   ],
   "curriculum": {
@@ -394,5 +403,5 @@
     "freshnessRefreshDue": "2026-11-04T03:01:31.227Z"
   },
   "nextAction": "eval",
-  "totalIters": 42
+  "totalIters": 43
 }
