@@ -272,6 +272,7 @@ export async function runPipeline(
       weakSlices: weakest,
       n: Math.min(4, syntheticTarget),
       mock: true,
+      seed: opts.seed,
     });
     kept = res.kept;
     synthPath = "(dry-run)";
@@ -280,6 +281,7 @@ export async function runPipeline(
       weakSlices: weakest,
       n: syntheticTarget,
       mock: opts.mock,
+      seed: opts.seed,
     });
     kept = res.kept;
     const synthOut = path.join("dataset/synthetic", `${runId}.json`);

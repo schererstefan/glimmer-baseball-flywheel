@@ -11,6 +11,7 @@ import path from "node:path";
 import type { BaseballCase } from "@/src/dataset/schema.ts";
 import { CachedRetriever, getRetriever } from "@/src/judge/retriever.ts";
 import { judgeAnswer } from "@/src/judge/verifier.ts";
+import { mulberry32 } from "@/src/utils/rng.ts";
 
 // ---------------------------------------------------------------------------
 // Templates
@@ -80,11 +81,11 @@ const SAMPLE_VALUES: Record<string, string[]> = {
   nickname: ["The Bambino", "Big Papi"],
 };
 
-function fillTemplate(tmpl: string): string {
+function fillTemplate(tmpl: string, rand: () => number): string {
   return tmpl.replace(/\{(?:\w+)\}/g, (m) => {
     const k = m.slice(1, -1);
     const vals = SAMPLE_VALUES[k] ?? [k];
-    return vals[Math.floor(Math.random() * vals.length)]!;
+    return vals[Math.floor(rand() * vals.length)]!;
   });
 }
 
@@ -274,6 +275,7 @@ export async function generateSynthetic(
   const target = opts.targetCount ?? opts.n ?? 20;
   const augmentFactor = opts.augmentationFactor ?? 5;
   const maxDepth = opts.maxDepth ?? 2;
+  const rand = opts.seed === undefined ? Math.random : mulberry32(opts.seed);
 
   const n = opts.n ?? target;
   const catsFromSlices = opts.weakSlices
@@ -300,7 +302,7 @@ export async function generateSynthetic(
     for (let i = 0; i < batch; i++) {
       const cat = opts.categoryOverride ?? pool[(i + depth) % pool.length]!;
       const tmpls = TEMPLATES[cat] ?? TEMPLATES.trivia!;
-      const q = fillTemplate(tmpls[i % tmpls.length]!);
+      const q = fillTemplate(tmpls[i % tmpls.length]!, rand);
       const id = `bb_synth_${cat}_${Date.now().toString(36)}_${depth}_${i.toString(36).padStart(3, "0")}`;
 
       let answer = `Grounded answer for: ${q} — verified via web search.`;
@@ -366,7 +368,7 @@ export async function generateSynthetic(
           if (
             v.verdict === "correct" ||
             v.verdict === "partial" ||
-            Math.random() < 0.35
+            rand() < 0.35
           )
             kept.push(c);
           else rejected.push({ id: c.id, reason: v.reasoning.slice(0, 200) });
@@ -434,20 +436,28 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     { slice: "category:stats", acc: 0.5 },
     { slice: "category:history", acc: 0.6 },
   ];
-  generateSynthetic(base, { weakSlices: weak, n, mock }).then(({ kept }) => {
-    fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
-    fs.writeFileSync(
-      path.resolve(out),
-      JSON.stringify(
-        {
-          version: `synth-${Date.now()}`,
-          created_at: new Date().toISOString(),
-          cases: kept,
-        },
-        null,
-        2,
-      ),
-    );
-    console.log(`[synthetic] kept ${kept.length} / target ${n} (out=${out})`);
-  });
+  const seedRaw = get("--seed");
+  const seedParsed = seedRaw === undefined ? undefined : Number(seedRaw);
+  const seed =
+    seedParsed !== undefined && !Number.isNaN(seedParsed)
+      ? seedParsed
+      : undefined;
+  generateSynthetic(base, { weakSlices: weak, n, mock, seed }).then(
+    ({ kept }) => {
+      fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
+      fs.writeFileSync(
+        path.resolve(out),
+        JSON.stringify(
+          {
+            version: `synth-${Date.now()}`,
+            created_at: new Date().toISOString(),
+            cases: kept,
+          },
+          null,
+          2,
+        ),
+      );
+      console.log(`[synthetic] kept ${kept.length} / target ${n} (out=${out})`);
+    },
+  );
 }
