@@ -58,9 +58,9 @@ function parseIPv4(host: string): [number, number, number, number] | null {
     nums.push(n);
   }
   for (let i = 0; i < nums.length - 1; i++) {
-    if (nums[i]! > 255) return null;
+    if ((nums[i] ?? 0) > 255) return null;
   }
-  const last = nums[nums.length - 1]!;
+  const last = nums[nums.length - 1] ?? 0;
   if (last >= 256 ** (5 - nums.length)) return null;
   const head = nums.slice(0, -1);
   const tailCount = 4 - head.length;
@@ -69,7 +69,8 @@ function parseIPv4(host: string): [number, number, number, number] | null {
     tail.push(Math.floor(last / 256 ** (tailCount - 1 - i)) % 256);
   }
   const octets = [...head, ...tail];
-  return [octets[0]!, octets[1]!, octets[2]!, octets[3]!];
+  const [o0 = 0, o1 = 0, o2 = 0, o3 = 0] = octets;
+  return [o0, o1, o2, o3];
 }
 
 function isNonPublicIPv4(o: [number, number, number, number]): boolean {
@@ -163,7 +164,7 @@ function isNonPublicIPv6(g: number[]): boolean {
   // IPv4-mapped ::ffff:a.b.c.d and IPv4-compatible ::a.b.c.d
   if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0) {
     if (g[5] === 0xffff || g[5] === 0) {
-      return isNonPublicIPv4(embeddedIPv4(g[6]!, g[7]!));
+      return isNonPublicIPv4(embeddedIPv4(g[6] ?? 0, g[7] ?? 0));
     }
   }
   // NAT64 well-known prefix 64:ff9b::/96 embeds an IPv4 address
@@ -175,15 +176,15 @@ function isNonPublicIPv6(g: number[]): boolean {
     g[4] === 0 &&
     g[5] === 0
   ) {
-    return isNonPublicIPv4(embeddedIPv4(g[6]!, g[7]!));
+    return isNonPublicIPv4(embeddedIPv4(g[6] ?? 0, g[7] ?? 0));
   }
   // 6to4 2002::/16 embeds an IPv4 address in the next two groups
   if (g[0] === 0x2002) {
-    return isNonPublicIPv4(embeddedIPv4(g[1]!, g[2]!));
+    return isNonPublicIPv4(embeddedIPv4(g[1] ?? 0, g[2] ?? 0));
   }
-  if ((g[0]! & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
-  if ((g[0]! & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  if ((g[0]! & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  if (((g[0] ?? 0) & 0xfe00) === 0xfc00) return true; // fc00::/7 unique local
+  if (((g[0] ?? 0) & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if (((g[0] ?? 0) & 0xff00) === 0xff00) return true; // ff00::/8 multicast
   if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // 2001:db8::/32 documentation
   return false;
 }
