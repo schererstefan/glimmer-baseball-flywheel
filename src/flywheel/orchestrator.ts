@@ -145,6 +145,7 @@ async function oneIteration(
     const { kept } = await generateSynthetic(manifest.cases, {
       weakSlices: run.weakestSlices,
       n: args.syntheticN ?? curriculum.nextN,
+      seed: state.iteration + 1,
     });
     syntheticKept = kept.length;
     // Persist synthetic to dataset/synthetic
