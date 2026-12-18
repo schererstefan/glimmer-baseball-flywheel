@@ -13,27 +13,11 @@ import {
   DatasetManifestSchema,
 } from "@/src/dataset/schema.ts";
 import { selectProvider } from "@/src/providers/select.ts";
-import { getFlag } from "@/src/utils/args.ts";
+import { accuracyMeetsFloor, parseEvalArgs } from "./args.ts";
 import { runEval, saveEvalRun } from "./harness.ts";
 
-function parseArgs() {
-  const a = process.argv.slice(2);
-  return {
-    mock:
-      a.includes("--mock") ||
-      (!a.includes("--live") && !a.includes("--judge-live")),
-    live: a.includes("--live") || a.includes("--judge-live"),
-    json: a.includes("--json"),
-    dataset: getFlag(a, "--dataset") ?? "dataset/v1/baseball.json",
-    provider: getFlag(a, "--provider") ?? "mock",
-    model: getFlag(a, "--model"),
-    only: getFlag(a, "--only")?.split(",") ?? null,
-    limit: Number(getFlag(a, "--limit") ?? 0) || undefined,
-  };
-}
-
 async function main() {
-  const args = parseArgs();
+  const args = parseEvalArgs(process.argv.slice(2));
   const datasetPath = path.resolve(args.dataset);
   if (!fs.existsSync(datasetPath)) {
     console.error(`Dataset not found: ${datasetPath}`);
@@ -76,6 +60,13 @@ async function main() {
     console.log(`[eval] wrote ${jsonPath}`);
     console.log(`[eval] wrote ${mdPath}`);
     console.log(`[eval] wrote evals/COMPARISON.md`);
+  }
+
+  if (!accuracyMeetsFloor(run.metrics.accuracy, args.minAccuracy)) {
+    console.error(
+      `[eval] accuracy ${run.metrics.accuracy} < floor ${args.minAccuracy}`,
+    );
+    process.exit(1);
   }
 }
 

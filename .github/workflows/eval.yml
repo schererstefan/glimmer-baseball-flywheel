@@ -31,7 +31,7 @@ jobs:
           if [ "${{ github.event.inputs.judge }}" = "live" ]; then
             pnpm eval --live --provider ${{ github.event.inputs.provider || 'mock' }} --dataset ${{ github.event.inputs.dataset || 'dataset/v1/baseball.json' }}
           else
-            pnpm eval --mock --provider ${{ github.event.inputs.provider || 'mock' }} --dataset ${{ github.event.inputs.dataset || 'dataset/v1/baseball.json' }} --limit 30
+            pnpm eval --mock --provider ${{ github.event.inputs.provider || 'mock' }} --dataset ${{ github.event.inputs.dataset || 'dataset/v1/baseball.json' }} --limit 30 --min-accuracy 0.45
           fi
       - uses: actions/upload-artifact@v4
         with:
