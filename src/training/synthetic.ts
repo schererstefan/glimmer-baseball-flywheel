@@ -8,7 +8,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { BaseballCase } from "@/src/dataset/schema.ts";
+import { type BaseballCase, BaseballCaseSchema } from "@/src/dataset/schema.ts";
 import { CachedRetriever, getRetriever } from "@/src/judge/retriever.ts";
 import { judgeAnswer } from "@/src/judge/verifier.ts";
 import { mulberry32 } from "@/src/utils/rng.ts";
@@ -244,14 +244,22 @@ const AUGMENT_STRATEGIES: Array<{
   },
 ];
 
-function augmentCase(base: BaseballCase, factor: number): BaseballCase[] {
-  const out: BaseballCase[] = [];
+type AugmentableCase = {
+  id: string;
+  question: string;
+  answer: string;
+  tags: string[];
+  [key: string]: unknown;
+};
+
+function augmentCase(base: AugmentableCase, factor: number): AugmentableCase[] {
+  const out: AugmentableCase[] = [];
   for (let i = 0; i < factor; i++) {
     const strat = AUGMENT_STRATEGIES[i % AUGMENT_STRATEGIES.length]!;
     const { q, a } = strat.rewrite(base.question, base.answer);
     out.push({
       ...base,
-      id: `${base.id}::aug${i}::${strat.id}`,
+      id: `${base.id}_aug${i}_${strat.id}`,
       question: q,
       answer: a,
       tags: [...(base.tags ?? []), `aug:${strat.id}`],
@@ -299,6 +307,7 @@ export async function generateSynthetic(
     const batch = Math.max(1, Math.min(perRound, remaining));
 
     const candidates: BaseballCase[] = [];
+    const rejected: Array<{ id: string; reason: string }> = [];
     for (let i = 0; i < batch; i++) {
       const cat = opts.categoryOverride ?? pool[(i + depth) % pool.length]!;
       const tmpls = TEMPLATES[cat] ?? TEMPLATES.trivia!;
@@ -324,16 +333,16 @@ export async function generateSynthetic(
         } catch {}
       }
 
-      const base: BaseballCase = {
+      const base: AugmentableCase = {
         id,
         question: q,
         answer,
         alternates: [],
-        category: cat as unknown as BaseballCase["category"],
+        category: cat,
         team: null,
         difficulty: "medium",
         freshness: "seasonal",
-        gold_sources: sources as unknown as BaseballCase["gold_sources"],
+        gold_sources: sources,
         must_cite: mustCite,
         numeric_answer: null,
         tolerance: null,
@@ -343,14 +352,26 @@ export async function generateSynthetic(
         explanation: `Synthesized from weak slice targeting ${cat} (depth ${depth}).`,
       };
 
-      // 5x augmentation
+      // 5x augmentation + schema gate
       const augmented = augmentCase(base, augmentFactor);
-      candidates.push(...augmented);
+      for (const raw of augmented) {
+        const parsed = BaseballCaseSchema.safeParse(raw);
+        if (parsed.success) {
+          candidates.push(parsed.data);
+        } else {
+          rejected.push({
+            id: typeof raw.id === "string" ? raw.id : "unknown",
+            reason: parsed.error.issues
+              .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
+              .join("; ")
+              .slice(0, 200),
+          });
+        }
+      }
     }
 
     // Judge filter
     let kept: BaseballCase[] = [];
-    const rejected: Array<{ id: string; reason: string }> = [];
     if (opts.judgeFilter !== false) {
       for (const c of candidates) {
         try {
@@ -361,7 +382,7 @@ export async function generateSynthetic(
               goldAnswer: c.answer,
               modelAnswer: c.answer,
               category: c.category,
-              goldSources: c.gold_sources as unknown as string[],
+              goldSources: c.gold_sources,
             },
             { mock: true },
           );
