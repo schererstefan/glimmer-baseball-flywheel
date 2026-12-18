@@ -7,7 +7,25 @@ import fs from "node:fs";
 import path from "node:path";
 import { generateSynthetic } from "@/src/training/synthetic.ts";
 import { getFlag } from "@/src/utils/args.ts";
-import { type BaseballCase, DatasetManifestSchema } from "./schema.ts";
+import {
+  type BaseballCase,
+  buildManifest,
+  type DatasetManifest,
+  DatasetManifestSchema,
+  validateDataset,
+} from "./schema.ts";
+
+export function extendManifest(
+  manifest: DatasetManifest,
+  kept: BaseballCase[],
+): DatasetManifest {
+  const extended = buildManifest([...manifest.cases, ...kept], {
+    version: `${manifest.version}+synth${kept.length}`,
+    source: manifest.source,
+    created_at: manifest.created_at,
+  });
+  return validateDataset(extended);
+}
 
 function parseArgs() {
   const a = process.argv.slice(2);
@@ -53,12 +71,7 @@ async function main() {
       weakSlices: [{ slice: "category:stats", acc: 0.5 }],
       n: args.n,
     });
-    const extended = {
-      ...manifest,
-      version: `${manifest.version}+synth${kept.length}`,
-      total: manifest.total + kept.length,
-      cases: [...manifest.cases, ...kept],
-    };
+    const extended = extendManifest(manifest, kept);
     const out = args.out ?? `dataset/synthetic/extended-${Date.now()}.json`;
     fs.mkdirSync(path.dirname(out), { recursive: true });
     fs.writeFileSync(out, JSON.stringify(extended, null, 2));
@@ -70,7 +83,9 @@ async function main() {
   }
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

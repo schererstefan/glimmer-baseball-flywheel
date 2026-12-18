@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { BaseballCase } from "@/src/dataset/schema.ts";
+import { type BaseballCase, validateCases } from "@/src/dataset/schema.ts";
 import { generateSynthetic } from "@/src/training/synthetic.ts";
 
 // Strip wall-clock fields (id / verified_at); compare only the
@@ -36,5 +36,32 @@ describe("generateSynthetic seeding", () => {
 
     expect(sequence(b.candidates)).not.toEqual(sequence(a.candidates));
     expect(sequence(b.kept)).not.toEqual(sequence(a.kept));
+  });
+});
+
+describe("generateSynthetic schema validity", () => {
+  it("kept and candidates pass BaseballCaseSchema validation", async () => {
+    const result = await generateSynthetic([], opts(7));
+
+    expect(result.kept.length).toBeGreaterThan(0);
+    expect(result.candidates.length).toBeGreaterThan(0);
+    expect(() => validateCases(result.kept)).not.toThrow();
+    expect(() => validateCases(result.candidates)).not.toThrow();
+    for (const c of [...result.kept, ...result.candidates]) {
+      expect(c.id).toMatch(/^bb_[a-z0-9_]+$/);
+      expect(c.id).not.toContain("::");
+    }
+  });
+
+  it("rejects invalid generation instead of keeping it", async () => {
+    const result = await generateSynthetic([], {
+      ...opts(7),
+      categoryOverride: "not_a_category",
+    });
+
+    expect(result.kept).toEqual([]);
+    expect(result.candidates).toEqual([]);
+    expect(result.rejected.length).toBeGreaterThan(0);
+    expect(result.rejected[0]?.reason).toMatch(/category/);
   });
 });
