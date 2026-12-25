@@ -2,14 +2,37 @@ name: Eval (on demand)
 on:
   workflow_dispatch:
     inputs:
-      provider: { description: "Provider", default: "mock", required: false }
-      dataset: { description: "Dataset path", default: "dataset/v1/baseball.json", required: false }
-      judge: { description: "Judge (mock|live)", default: "mock", required: false }
+      provider:
+        description: "Provider"
+        required: false
+        type: choice
+        options:
+          - mock
+          - glimmer
+          - ollama
+          - spark
+        default: mock
+      dataset:
+        description: "Dataset path"
+        required: false
+        type: string
+        default: dataset/v1/baseball.json
+      judge:
+        description: "Judge (mock|live)"
+        required: false
+        type: choice
+        options:
+          - mock
+          - live
+        default: mock
   push:
     paths:
       - "dataset/**"
       - "src/**"
       - "evals/**"
+
+permissions:
+  contents: read
 
 jobs:
   eval:
@@ -27,11 +50,45 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           BRAVE_API_KEY: ${{ secrets.BRAVE_API_KEY }}
+          INPUT_PROVIDER: ${{ inputs.provider || 'mock' }}
+          INPUT_DATASET: ${{ inputs.dataset || 'dataset/v1/baseball.json' }}
+          INPUT_JUDGE: ${{ inputs.judge || 'mock' }}
         run: |
-          if [ "${{ github.event.inputs.judge }}" = "live" ]; then
-            pnpm eval --live --provider ${{ github.event.inputs.provider || 'mock' }} --dataset ${{ github.event.inputs.dataset || 'dataset/v1/baseball.json' }}
+          PROVIDER="${INPUT_PROVIDER:-mock}"
+          DATASET="${INPUT_DATASET:-dataset/v1/baseball.json}"
+          JUDGE="${INPUT_JUDGE:-mock}"
+          case "$PROVIDER" in
+            mock|glimmer|ollama|spark) ;;
+            *) echo "::error::Invalid provider: $PROVIDER"; exit 1 ;;
+          esac
+          case "$JUDGE" in
+            mock|live) ;;
+            *) echo "::error::Invalid judge: $JUDGE"; exit 1 ;;
+          esac
+          if [[ "$DATASET" == *".."* ]]; then
+            echo "::error::Invalid dataset path: $DATASET (must not contain ..)"
+            exit 1
+          fi
+          case "$DATASET" in
+            dataset/*.json) ;;
+            *) echo "::error::Invalid dataset path: $DATASET (must match dataset/*.json)"; exit 1 ;;
+          esac
+          case "$DATASET" in
+            *[!a-zA-Z0-9._/-]*)
+              echo "::error::Invalid dataset path: $DATASET (unsafe characters)"
+              exit 1
+              ;;
+          esac
+          case "$DATASET" in
+            /*)
+              echo "::error::Invalid dataset path: $DATASET (absolute path not allowed)"
+              exit 1
+              ;;
+          esac
+          if [ "$JUDGE" = "live" ]; then
+            pnpm eval --live --provider "$PROVIDER" --dataset "$DATASET"
           else
-            pnpm eval --mock --provider ${{ github.event.inputs.provider || 'mock' }} --dataset ${{ github.event.inputs.dataset || 'dataset/v1/baseball.json' }} --limit 30 --min-accuracy 0.45
+            pnpm eval --mock --provider "$PROVIDER" --dataset "$DATASET" --limit 30 --min-accuracy 0.45
           fi
       - uses: actions/upload-artifact@v4
         with:
