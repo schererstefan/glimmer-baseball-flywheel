@@ -99,6 +99,81 @@ function isSignificant(
   };
 }
 
+export function isHelpRequested(argv: string[] = process.argv): boolean {
+  return argv.includes("--help") || argv.includes("-h");
+}
+
+export const HELP_TEXT = `Flywheel orchestrator — recursive hill-climb: eval -> weakest slices -> synthesize -> train -> re-eval -> promote -> report.
+
+Usage: pnpm flywheel [--once] [--max-iters N] [--dataset PATH] [--provider NAME] [--dry-run] [--status] [--help]
+
+Options:
+  --once          Run a single iteration (default: --max-iters).
+  --max-iters N   Iterations to run (default 3, or FLYWHEEL_MAX_ITERS).
+  --dataset PATH  Dataset manifest (default dataset/v1/baseball.json).
+  --provider NAME Eval provider (default mock).
+  --dry-run       Evaluate + report only; skip synthetic + training.
+  --status        Print state JSON and exit.
+  --help, -h      Print this help and exit.
+
+State: flywheel/state.json  Reports: flywheel/reports/*.md`;
+
+export const STUB_TRAINER_BACKENDS = [
+  "mock",
+  "unsloth",
+  "axolotl",
+  "ollama",
+] as const;
+
+export function isStubTrainerBackend(backend: string): boolean {
+  return (STUB_TRAINER_BACKENDS as readonly string[]).includes(
+    backend.toLowerCase(),
+  );
+}
+
+export function artifactLink(p: string): string {
+  return p.startsWith("../../") ? p : `../../${p}`;
+}
+
+export type ReportInput = {
+  iteration: number;
+  runId: string;
+  model: string;
+  datasetVersion: string;
+  evaluatedCount: number;
+  syntheticKept: number;
+  judgeModel: string;
+  accuracy: number;
+  prevBest: number;
+  promoted: boolean;
+  reason: string;
+  focusCategories: string[];
+  nextN: number;
+  weakSlices: Array<{ slice: string; acc: number }>;
+  metaHealth: string;
+  metaRecommendations: string[];
+  jsonPath: string;
+  mdPath: string;
+  trainerBackend: string;
+  dryRun?: boolean;
+};
+
+export function buildFlywheelReport(input: ReportInput): string {
+  let report = `# Flywheel iteration ${input.iteration} — ${input.runId}\n\n`;
+  if (input.dryRun || isStubTrainerBackend(input.trainerBackend))
+    report += `> ⚠️ Mock/no-candidate run — no model was trained or promoted\n\n`;
+  report += `**Model:** \`${input.model}\`  \n`;
+  report += `**Dataset:** ${input.datasetVersion} — ${input.evaluatedCount} evaluated; ${input.syntheticKept} synthetic generated after eval, not evaluated  \n`;
+  report += `**Judge:** ${input.judgeModel}  \n`;
+  report += `**Accuracy:** ${(input.accuracy * 100).toFixed(1)}% (prev best ${(input.prevBest * 100).toFixed(1)}%)  \n`;
+  report += `**Promotion:** ${input.promoted ? "✅ promoted" : "⏸ hold"} — ${input.reason}  \n\n`;
+  report += `**Curriculum focus:** ${input.focusCategories.join(", ")} | nextN=${input.nextN}  \n\n`;
+  report += `**Weak slices:** ${input.weakSlices.map((s) => `${s.slice} ${(s.acc * 100).toFixed(0)}%`).join(", ")}  \n\n`;
+  report += `**Meta:** health=${input.metaHealth} — ${input.metaRecommendations.join("; ") || "no issues"}  \n\n`;
+  report += `**Artifacts:** [eval JSON](${artifactLink(input.jsonPath)}) · [eval MD](${artifactLink(input.mdPath)})  \n`;
+  return report;
+}
+
 async function oneIteration(
   args: ReturnType<typeof parseArgs>,
   manifest: DatasetManifest,
@@ -207,15 +282,28 @@ async function oneIteration(
   const reportDir = "flywheel/reports";
   fs.mkdirSync(reportDir, { recursive: true });
   const reportPath = path.join(reportDir, `${run.runId}.md`);
-  let report = `# Flywheel iteration ${state.iteration + 1} — ${run.runId}\n\n`;
-  report += `**Model:** \`${provider.model}\`  \n**Dataset:** ${manifest.version} (${manifest.cases.length}+${syntheticKept} synth)  \n`;
-  report += `**Judge:** ${run.metrics.judgeModel}  \n**Accuracy:** ${(run.metrics.accuracy * 100).toFixed(1)}% (prev best ${(prevBest * 100).toFixed(1)}%)  \n`;
-  report += `**Promotion:** ${promoted ? "✅ promoted" : "⏸ hold"} — ${reason}  \n\n`;
-  report += `**Curriculum focus:** ${curriculum.focusCategories.join(", ")} | nextN=${curriculum.nextN}  \n\n`;
-  report += `**Weak slices:** ${run.weakestSlices.map((s) => `${s.slice} ${(s.acc * 100).toFixed(0)}%`).join(", ")}  \n\n`;
-  report += `**Meta:** health=${meta.health} — ${meta.recommendations.join("; ") || "no issues"}  \n\n`;
-  report += `**Artifacts:** [eval JSON](${jsonPath}) · [eval MD](${mdPath})  \n`;
-  report += report ? "" : "";
+  const report = buildFlywheelReport({
+    iteration: state.iteration + 1,
+    runId: run.runId,
+    model: provider.model,
+    datasetVersion: manifest.version,
+    evaluatedCount: run.metrics.total,
+    syntheticKept,
+    judgeModel: run.metrics.judgeModel,
+    accuracy: run.metrics.accuracy,
+    prevBest,
+    promoted,
+    reason,
+    focusCategories: curriculum.focusCategories,
+    nextN: curriculum.nextN,
+    weakSlices: run.weakestSlices.map((s) => ({ slice: s.slice, acc: s.acc })),
+    metaHealth: meta.health,
+    metaRecommendations: meta.recommendations,
+    jsonPath,
+    mdPath,
+    trainerBackend: process.env.TRAINER_BACKEND ?? "mock",
+    dryRun: args.dryRun,
+  });
   fs.writeFileSync(reportPath, report);
   console.log(`[flywheel] report -> ${reportPath}`);
 
@@ -229,6 +317,10 @@ async function oneIteration(
 }
 
 async function main() {
+  if (isHelpRequested()) {
+    console.log(HELP_TEXT);
+    return;
+  }
   const args = parseArgs();
   if (args.status) {
     const s = loadState();
@@ -272,7 +364,9 @@ async function main() {
   );
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exit(1);
-});
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
+}
