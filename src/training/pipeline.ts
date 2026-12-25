@@ -66,7 +66,7 @@ export type PipelineManifest = {
 
 export type TrainerResult = {
   backend: TrainerBackend;
-  status: "mock_ok" | "success" | "skipped" | "failed";
+  status: "mock_ok" | "skipped" | "failed";
   message: string;
   durationMs: number;
   logPath?: string;
@@ -76,7 +76,7 @@ export type TrainerResult = {
 // Trainer — mock + real dispatch
 // ---------------------------------------------------------------------------
 
-async function callTrainer(
+export async function callTrainer(
   sftPath: string,
   dpoPath: string,
   opts: { backend: TrainerBackend; dryRun?: boolean; outputDir: string },
@@ -128,39 +128,41 @@ async function callTrainer(
       logPath,
     };
   }
-  try {
-    const { execSync } = await import("node:child_process");
-    const logPath = path.join(opts.outputDir, "trainer.log");
-    fs.mkdirSync(path.dirname(logPath), { recursive: true });
-    let cmd = "";
-    if (backend === "ollama")
-      cmd = `echo "[ollama] would run: ollama create glimmer-baseball -f Modelfile --dataset ${sftPath}" | tee -a ${logPath}`;
-    else if (backend === "unsloth")
-      cmd = `echo "[unsloth] would run: python -m unsloth.train --dataset ${sftPath} --dpo ${dpoPath}" | tee -a ${logPath}`;
-    else if (backend === "axolotl")
-      cmd = `echo "[axolotl] would run: axolotl train training/configs/axolotl.yml" | tee -a ${logPath}`;
-    if (cmd) execSync(cmd, { stdio: "pipe" });
-    return {
-      backend,
-      status: "success",
-      message: `${backend} trainer invoked`,
-      durationMs: Date.now() - t0,
-      logPath,
-    };
-  } catch (err) {
-    return {
-      backend,
-      status: "failed",
-      message: `${backend} failed: ${err instanceof Error ? err.message : String(err)}`,
-      durationMs: Date.now() - t0,
-    };
-  }
+  // Non-mock backends are stubs: nothing is trained. Report skipped, never
+  // success, and record no candidate model.
+  const logPath = path.join(opts.outputDir, "trainer.log");
+  fs.mkdirSync(path.dirname(logPath), { recursive: true });
+  let wouldRun = "";
+  if (backend === "ollama")
+    wouldRun = `ollama create glimmer-baseball -f Modelfile --dataset ${sftPath}`;
+  else if (backend === "unsloth")
+    wouldRun = `python -m unsloth.train --dataset ${sftPath} --dpo ${dpoPath}`;
+  else if (backend === "axolotl")
+    wouldRun = `axolotl train training/configs/axolotl.yml`;
+  const message = `${backend} not implemented — would run: ${wouldRun}`;
+  fs.writeFileSync(
+    logPath,
+    [
+      `[${backend} trainer] ${new Date().toISOString()}`,
+      `backend=${backend}`,
+      `status=skipped`,
+      message,
+    ].join("\n") + "\n",
+    "utf-8",
+  );
+  return {
+    backend,
+    status: "skipped",
+    message,
+    durationMs: Date.now() - t0,
+    logPath,
+  };
 }
 
-async function mockTrainer(
+export async function mockTrainer(
   sftPath: string,
   dpoPath: string,
-): Promise<{ modelId: string; log: string }> {
+): Promise<{ log: string }> {
   const sftLines = fs.existsSync(sftPath)
     ? fs.readFileSync(sftPath, "utf-8").split("\n").filter(Boolean).length
     : 0;
@@ -168,19 +170,24 @@ async function mockTrainer(
     ? fs.readFileSync(dpoPath, "utf-8").split("\n").filter(Boolean).length
     : 0;
   const log = `[mock-trainer] SFT ${sftLines} records + DPO ${dpoLines} pairs -> would LoRA-finetune Glimmer (skipped in CI).`;
-  return { modelId: `glimmer-ft-${Date.now().toString(36)}`, log };
+  return { log };
 }
 
-function resolveBackend(explicit?: string): TrainerBackend {
-  const env = (explicit ?? process.env.TRAINER_BACKEND ?? "mock").toLowerCase();
-  if (
-    env === "unsloth" ||
-    env === "axolotl" ||
-    env === "ollama" ||
-    env === "mock"
-  )
-    return env;
-  return "mock";
+export const VALID_TRAINER_BACKENDS = [
+  "mock",
+  "unsloth",
+  "axolotl",
+  "ollama",
+] as const;
+
+export function resolveBackend(explicit?: string): TrainerBackend {
+  const raw = explicit ?? process.env.TRAINER_BACKEND ?? "mock";
+  const env = raw.toLowerCase();
+  if ((VALID_TRAINER_BACKENDS as readonly string[]).includes(env))
+    return env as TrainerBackend;
+  throw new Error(
+    `Unknown TRAINER_BACKEND "${raw}" — valid: ${VALID_TRAINER_BACKENDS.join(", ")}`,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -321,14 +328,13 @@ export async function runPipeline(
   );
   writeDPOJsonl(dpo as never, dpoPath);
 
-  // Trainer
+  // Trainer — all current backends are stubs: none trains a model, so no
+  // candidateModel is recorded for mock or skipped runs.
   const backend = resolveBackend(opts.trainer as string);
   let trainerRes: TrainerResult;
-  let modelId: string | undefined;
   let log = "";
   if (backend === "mock") {
     const res = await mockTrainer(sftPath, dpoPath);
-    modelId = res.modelId;
     log = res.log;
     trainerRes = {
       backend,
@@ -353,8 +359,6 @@ export async function runPipeline(
       outputDir,
     });
     log = trainerRes.message;
-    const res = await mockTrainer(sftPath, dpoPath);
-    modelId = res.modelId;
   }
 
   // Write manifests — both legacy and spec
@@ -367,10 +371,11 @@ export async function runPipeline(
     dpoPath,
     trainerBackend: backend,
     trainerLog: log,
-    candidateModel: modelId,
     promoted: false,
     reason:
-      "mock pipeline — re-eval required to promote; run flywheel for promotion logic",
+      trainerRes.status === "skipped"
+        ? `${backend} skipped — no model trained`
+        : "mock pipeline — re-eval required to promote; run flywheel for promotion logic",
   };
 
   // Legacy manifest

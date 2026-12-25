@@ -282,7 +282,7 @@ All gates are **mock-safe** (no secrets required).
 
 1. **Add 10 harder cases**: edit `dataset/v1/baseball.json` (use `src/dataset/schema.ts` for validation) or `pnpm dataset:build --n 10`.
 2. **Hill-climb once**: `pnpm flywheel --once` — watch `weakest` shift and `synthetic` grow.
-3. **Train real LoRA**: set `ANTHROPIC_API_KEY` + `TAVILY_API_KEY`, `pnpm flywheel --once --provider glimmer --judge-live`, then `TRAINER_BACKEND=unsloth pnpm train:pipeline`.
+3. **Train LoRA (not yet implemented)**: real training is not wired — `unsloth`/`axolotl`/`ollama` backends are stubs that report `skipped`, and `mock` (default) only logs. Run `pnpm train:pipeline` for SFT/DPO data; no candidate model is produced until a real trainer lands.
 4. **Make judge stricter**: tighten `src/judge/rubric.ts` tolerances or add a `ballpark` rule.
 5. **Make dataset curate itself**: set `FLYWHEEL_CRON` and let Actions loop — each PR is a new `dataset/synthetic/<run>.json` + eval.
 
