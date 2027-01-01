@@ -198,6 +198,43 @@ describe("runPipeline records no candidateModel", () => {
       }),
     ).rejects.toThrow(/bogus-backend/);
   });
+
+  it("rejects on missing dataset and creates no output dir", async () => {
+    const { outDir } = sandbox();
+    const missing = path.join(workDir, "does-not-exist.json");
+    await expect(
+      runPipeline({
+        datasetPath: missing,
+        outputDir: outDir,
+        trainer: "mock",
+        mock: true,
+        syntheticTarget: 1,
+        seed: 42,
+      }),
+    ).rejects.toThrow(missing);
+    expect(fs.existsSync(outDir)).toBe(false);
+  });
+
+  it("rejects on schema-invalid manifest and creates no output dir", async () => {
+    const { outDir } = sandbox();
+    const invalid = path.join(workDir, "invalid.json");
+    fs.writeFileSync(
+      invalid,
+      JSON.stringify({ version: "v0", cases: [] }),
+      "utf-8",
+    );
+    await expect(
+      runPipeline({
+        datasetPath: invalid,
+        outputDir: outDir,
+        trainer: "mock",
+        mock: true,
+        syntheticTarget: 1,
+        seed: 42,
+      }),
+    ).rejects.toThrow(invalid);
+    expect(fs.existsSync(outDir)).toBe(false);
+  });
 });
 
 describe("flywheel report and help", () => {
