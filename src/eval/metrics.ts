@@ -118,11 +118,15 @@ export function computeMetrics(
 
   const accuracyCI = wilsonCI(correct, total);
   const scores = verdicts.map((v) => v.score);
+  // Distinct fixed seeds so accuracy and score CIs draw uncorrelated
+  // bootstrap resamples (a shared seed would pick identical indices).
   const accuracyBootstrapCI = bootstrapCI(
     scores.map((s) => (s >= 1 ? 1 : 0)),
     800,
+    0.05,
+    1,
   );
-  const scoreBootstrapCI = bootstrapCI(scores, 800);
+  const scoreBootstrapCI = bootstrapCI(scores, 800, 0.05, 2);
   const avgScore = total ? mean(scores) : 0;
 
   // Slices — generic helper

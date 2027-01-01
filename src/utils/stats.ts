@@ -1,3 +1,5 @@
+import { mulberry32 } from "@/src/utils/rng.ts";
+
 export function mean(arr: number[]): number {
   if (arr.length === 0) return 0;
   return arr.reduce((a, b) => a + b, 0) / arr.length;
@@ -27,14 +29,16 @@ export function bootstrapCI(
   scores: number[],
   nBoot = 1000,
   alpha = 0.05,
+  seed = 42,
 ): [number, number] {
   if (scores.length === 0) return [0, 0];
   const m = mean(scores);
+  const rng = mulberry32(seed);
   const boots: number[] = [];
   for (let i = 0; i < nBoot; i++) {
     let s = 0;
     for (let j = 0; j < scores.length; j++)
-      s += scores[Math.floor(Math.random() * scores.length)]!;
+      s += scores[Math.floor(rng() * scores.length)]!;
     boots.push(s / scores.length);
   }
   boots.sort((a, b) => a - b);
