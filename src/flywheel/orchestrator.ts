@@ -39,7 +39,7 @@ export type FlywheelStep = (typeof FLYWHEEL_STEPS)[number];
 import fs from "node:fs";
 import path from "node:path";
 import type { DatasetManifest } from "@/src/dataset/schema.ts";
-import { runEval, saveEvalRun } from "@/src/eval/harness.ts";
+import { loadManifest, runEval, saveEvalRun } from "@/src/eval/harness.ts";
 import { selectProvider } from "@/src/providers/select.ts";
 import { buildDPO, writeDPOJsonl } from "@/src/training/dpo.ts";
 import { buildSFT, writeSFTJsonl } from "@/src/training/sft.ts";
@@ -327,9 +327,7 @@ async function main() {
     console.log(JSON.stringify(s, null, 2));
     return;
   }
-  const manifest = JSON.parse(
-    fs.readFileSync(args.dataset, "utf8"),
-  ) as DatasetManifest;
+  const manifest = loadManifest(args.dataset);
   let state = loadState();
 
   const iters = args.once ? 1 : args.maxIters;

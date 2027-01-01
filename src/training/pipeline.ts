@@ -10,8 +10,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import type { DatasetManifest } from "@/src/dataset/schema.ts";
-import { runEval } from "@/src/eval/harness.ts";
+import { loadManifest, runEval } from "@/src/eval/harness.ts";
 import type { ModelProvider } from "@/src/providers/types.ts";
 import { buildDPO, writeDPOJsonl } from "./dpo.ts";
 import { buildSFT, writeSFTJsonl } from "./sft.ts";
@@ -220,14 +219,12 @@ export async function runPipeline(
       opts.outDir ??
       `training/runs/${new Date().toISOString().replace(/[:.]/g, "-")}`,
   );
+  const manifestRaw = loadManifest(datasetPath);
   fs.mkdirSync(outputDir, { recursive: true });
   const runId = path.basename(outputDir).includes("flywheel")
     ? path.basename(outputDir)
     : new Date().toISOString().replace(/[:.]/g, "-");
-  const manifestRaw = fs.existsSync(datasetPath)
-    ? (JSON.parse(fs.readFileSync(datasetPath, "utf-8")) as DatasetManifest)
-    : ({ version: "v0", cases: [] } as unknown as DatasetManifest);
-  const cases = (manifestRaw as { cases: unknown[] }).cases ?? [];
+  const cases = manifestRaw.cases;
 
   // Eval step — if provider supplied, run live eval, else try evalResultsPath or mock
   let baseEval: {
@@ -241,7 +238,7 @@ export async function runPipeline(
     baseEval = await runEval({
       provider: opts.provider,
       cases: cases as never,
-      datasetVersion: (manifestRaw as { version: string }).version ?? "v1",
+      datasetVersion: manifestRaw.version,
       datasetPath,
       mockJudge: true,
     });

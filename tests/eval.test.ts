@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ZodError } from "zod";
-import { loadDataset } from "@/src/eval/harness.ts";
+import { loadDataset, loadManifest } from "@/src/eval/harness.ts";
 import { computeMetrics } from "@/src/eval/metrics.ts";
 import type { JudgeVerdict } from "@/src/judge/types.ts";
 import { buildDPO } from "@/src/training/dpo.ts";
@@ -210,5 +210,69 @@ describe("loadDataset validation", () => {
     const loaded = loadDataset(filePath);
     expect(loaded.cases).toHaveLength(1);
     expect(loaded.cases.map((c) => c.answer)).toEqual(["Dodgers"]);
+  });
+});
+
+describe("loadManifest", () => {
+  const tmpDirs: string[] = [];
+
+  afterEach(() => {
+    for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true });
+    tmpDirs.length = 0;
+  });
+
+  function writeManifestFile(value: unknown): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bb-eval-manifest-"));
+    tmpDirs.push(dir);
+    const filePath = path.join(dir, "dataset.json");
+    fs.writeFileSync(filePath, JSON.stringify(value), "utf8");
+    return filePath;
+  }
+
+  const validCase = {
+    id: "bb_test_001",
+    question: "Who won the 2024 World Series?",
+    answer: "Dodgers",
+    category: "stats",
+    team: null,
+    difficulty: "easy",
+    freshness: "static",
+    gold_sources: ["https://example.com"],
+    verified_at: "2026-12-04",
+  };
+
+  function manifestFor(cases: unknown[]) {
+    return {
+      version: "v1",
+      created_at: "2026-12-04T00:00:00.000Z",
+      total: cases.length,
+      by_category: {},
+      by_team: {},
+      by_difficulty: {},
+      by_freshness: {},
+      source: "test",
+      cases,
+    };
+  }
+
+  it("loads a valid manifest file", () => {
+    const filePath = writeManifestFile(manifestFor([validCase]));
+    const loaded = loadManifest(filePath);
+    expect(loaded.version).toBe("v1");
+    expect(loaded.cases).toHaveLength(1);
+    expect(loaded.cases.map((c) => c.answer)).toEqual(["Dodgers"]);
+  });
+
+  it("throws naming the path when the file is missing", () => {
+    const missing = path.join(os.tmpdir(), "does-not-exist-dataset.json");
+    expect(() => loadManifest(missing)).toThrow(missing);
+  });
+
+  it("throws naming the path on an invalid manifest", () => {
+    const filePath = writeManifestFile({
+      ...manifestFor([validCase]),
+      total: 999,
+    });
+    expect(() => loadManifest(filePath)).toThrow(filePath);
   });
 });

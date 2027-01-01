@@ -16,8 +16,10 @@ import path from "node:path";
 import { runLoop } from "@/src/agent/loop.ts";
 import {
   type BaseballCase,
+  type DatasetManifest,
   DatasetManifestSchema,
   validateCases,
+  validateDataset,
 } from "@/src/dataset/schema.ts";
 import type { JudgeVerdict } from "@/src/judge/types.ts";
 import { batchJudge } from "@/src/judge/verifier.ts";
@@ -266,6 +268,21 @@ export function loadDataset(filePath: string): {
   throw new Error(
     `Unrecognized dataset shape at ${filePath}: expected array or {cases:[]}`,
   );
+}
+
+export function loadManifest(filePath: string): DatasetManifest {
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`Dataset manifest not found at ${filePath}`);
+  }
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+    return validateDataset(raw);
+  } catch (e) {
+    throw new Error(
+      `Invalid dataset manifest at ${filePath}: ${e instanceof Error ? e.message : String(e)}`,
+      { cause: e },
+    );
+  }
 }
 
 export function saveEvalRun(
